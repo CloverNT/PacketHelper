@@ -1,0 +1,10 @@
+{
+  "name": "PacketHelper",
+  "type": "native",
+  "version": "0.1.0",
+  "author": "CloverNT",
+  "description": "QQNT 数据包查看、Protobuf 解码、请求重发与拦截工具。",
+  "platform": "@PLUGIN_PLATFORM@",
+  "environments": ["desktop", "headless"],
+  "entry": "@PLUGIN_ENTRY@"
+}
