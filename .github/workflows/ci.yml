@@ -2,39 +2,11 @@ name: ci
 
 on:
   push:
-    branches: [main, master, develop]
+    branches: [main, develop]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
-env:
-  LLVM_VERSION: "22"
-
 jobs:
-  build-linux:
-    name: Build (Linux x64)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: lukka/get-cmake@latest
-
-      - name: Install LLVM + Ninja + X11 headers
-        run: |
-          wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
-          chmod +x /tmp/llvm.sh
-          sudo /tmp/llvm.sh ${{ env.LLVM_VERSION }}
-          sudo apt-get install -y ninja-build binutils libx11-dev
-
-      - name: Configure and build
-        run: |
-          cmake -S . -B build -G Ninja \
-                -D CMAKE_BUILD_TYPE=Release \
-                -D CMAKE_C_COMPILER=clang-${{ env.LLVM_VERSION }} \
-                -D CMAKE_CXX_COMPILER=clang++-${{ env.LLVM_VERSION }}
-          cmake --build build
-
-      - name: Verify artifacts
-        run: |
-          so=build/dist/PacketHelper/PacketHelper.so
-          test -f "$so"
-          test -f build/dist/PacketHelper/clover.json
-          nm -D "$so" | grep -q "__Cr"
+  build:
+    uses: ./.github/workflows/build.yml
