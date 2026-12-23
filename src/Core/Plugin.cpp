@@ -1,57 +1,13 @@
 #include "Core/Plugin.hpp"
 
 #include <CloverNT/API/Events/EventBus.hpp>
+#include <CloverNT/API/HostEnv.hpp>
 #include <CloverNT/API/Logger.hpp>
-#include <CloverNT/Runtime/Host.h>
 
 #include "Core/Log.hpp"
 #include "Core/NtGateway.hpp"
 
-#if defined(_WIN32)
-    #include <windows.h>
-#else
-    #include <dlfcn.h>
-#endif
-
 namespace PacketHelper::Core {
-namespace {
-
-    void* resolveHostLoaderSymbol(const char* const name) noexcept {
-        if (name == nullptr || name[0] == '\0') {
-            return nullptr;
-        }
-#if defined(_WIN32)
-        if (const HMODULE loaderDll = ::GetModuleHandleW(L"CloverLoader.dll"); loaderDll != nullptr) {
-            if (auto* const fn = ::GetProcAddress(loaderDll, name); fn != nullptr) {
-                return reinterpret_cast<void*>(fn);
-            }
-        }
-        if (const HMODULE hostExe = ::GetModuleHandleW(nullptr); hostExe != nullptr) {
-            if (auto* const fn = ::GetProcAddress(hostExe, name); fn != nullptr) {
-                return reinterpret_cast<void*>(fn);
-            }
-        }
-        return nullptr;
-#else
-        if (void* const fn = ::dlsym(RTLD_DEFAULT, name); fn != nullptr) {
-            return fn;
-        }
-        if (void* const handle = ::dlopen("libCloverLoader.so", RTLD_NOLOAD | RTLD_NOW); handle != nullptr) {
-            void* const fn = ::dlsym(handle, name);
-            ::dlclose(handle);
-            return fn;
-        }
-        return nullptr;
-#endif
-    }
-
-    const char* queryHostModeName() noexcept {
-        using GetModeFn      = std::uint32_t(CloverNT_KERNEL_CALL*)();
-        static const auto fn = reinterpret_cast<GetModeFn>(resolveHostLoaderSymbol("CloverHostGetMode"));
-        return (fn != nullptr && fn() == CLOVER_HOST_MODE_HEADLESS) ? "headless" : "desktop";
-    }
-
-} // namespace
 
 PacketHelperPlugin::PacketHelperPlugin()
     : mBridge(
@@ -61,8 +17,8 @@ PacketHelperPlugin::PacketHelperPlugin()
               [this](SessionCredential credential) { forwardCredential(std::move(credential)); }) {}
 
 bool PacketHelperPlugin::load() {
-    mLog                        = &logger();
-    const char* const modeLabel = queryHostModeName();
+    mLog                 = &logger();
+    const auto modeLabel = CloverNT::Host::GetRuntimeModeName();
     logInfo(mLog, "Loading PacketHelper (mode={}, dir={})", modeLabel, directory().string());
 
     if (!mUi.start(*this, directory())) {

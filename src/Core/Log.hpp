@@ -1,8 +1,6 @@
 #pragma once
 
 #include <format>
-#include <string>
-#include <string_view>
 #include <utility>
 
 #include <CloverNT/API/Logger.hpp>
@@ -15,9 +13,7 @@ logAt(CloverNT::Logger* logger, const CloverNT::LogLevel level, std::format_stri
     if (logger == nullptr) {
         return;
     }
-    const std::string line = std::format(fmt, std::forward<Args>(args)...);
-    // Pass std::string_view explicitly to call the non-template overload exported by CloverCore.
-    logger->log(level, std::string_view{line});
+    logger->log(level, fmt, std::forward<Args>(args)...);
 }
 
 template <class... Args>

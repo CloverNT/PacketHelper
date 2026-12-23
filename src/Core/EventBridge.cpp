@@ -7,7 +7,7 @@
 #include <CloverNT/API/Events/BuiltInEvents.hpp>
 #include <CloverNT/API/Events/EventBus.hpp>
 #include <CloverNT/API/Logger.hpp>
-#include <CloverNT/API/Nt/Packet.hpp>
+#include <CloverNT/Nt/Packet.hpp>
 
 #include "Core/Log.hpp"
 #include "Core/RuleEngine.hpp"

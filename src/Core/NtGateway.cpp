@@ -3,7 +3,7 @@
 #include <chrono>
 #include <cstring>
 
-#include <CloverNT/API/Nt/Packet.hpp>
+#include <CloverNT/Nt/Packet.hpp>
 
 namespace PacketHelper::Core {
 
@@ -11,7 +11,7 @@ using namespace CloverNT;
 
 bool NtGateway::ready() noexcept {
     try {
-        return Nt::ready();
+        return Nt::Ready();
     } catch (...) {
         return false;
     }
@@ -20,7 +20,7 @@ bool NtGateway::ready() noexcept {
 std::optional<std::uint32_t> NtGateway::send(const std::string_view              command,
                                              const std::span<const std::uint8_t> body) noexcept {
     try {
-        const auto seq = Nt::send(command, body);
+        const auto seq = Nt::Send(command, body);
         if (!seq) {
             return std::nullopt;
         }
@@ -35,7 +35,7 @@ CallResponse NtGateway::call(const std::string_view              command,
                              const std::uint32_t                 timeoutMs) noexcept {
     CallResponse out;
     try {
-        if (const auto resp = Nt::call(command, body, std::chrono::milliseconds{timeoutMs})) {
+        if (const auto resp = Nt::Call(command, body, std::chrono::milliseconds{timeoutMs})) {
             out.ok      = true;
             out.seq     = resp->seq;
             out.command = resp->command;
@@ -47,7 +47,7 @@ CallResponse NtGateway::call(const std::string_view              command,
 
 std::optional<SessionCredential> NtGateway::credential() noexcept {
     try {
-        const auto cred = Nt::credential();
+        const auto cred = Nt::GetCredential();
         if (!cred) {
             return std::nullopt;
         }

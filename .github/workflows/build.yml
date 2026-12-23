@@ -84,6 +84,7 @@ jobs:
           -D CLOVER_RUNTIME_MODE=desktop
           -D CMAKE_BUILD_TYPE=Release
           -D CMAKE_C_COMPILER=clang-cl -D CMAKE_CXX_COMPILER=clang-cl
+          -D QQNT_SDK_GITHUB_TOKEN=${{ github.token }}
 
       - name: Configure (Linux)
         if: matrix.target.os == 'linux'
@@ -92,9 +93,39 @@ jobs:
           -D CLOVER_RUNTIME_MODE=desktop
           -D CMAKE_BUILD_TYPE=Release
           -D CMAKE_C_COMPILER=clang-${{ env.LLVM_VERSION }} -D CMAKE_CXX_COMPILER=clang++-${{ env.LLVM_VERSION }}
+          -D QQNT_SDK_GITHUB_TOKEN=${{ github.token }}
 
       - name: Build
         run: cmake --build build
+
+      - name: Verify unified binary imports (Windows)
+        if: matrix.target.os == 'windows'
+        shell: pwsh
+        run: |
+          $imports = llvm-readobj --coff-imports build/dist/PacketHelper/PacketHelper.dll | Out-String
+          foreach ($forbidden in @('CloverLoader.dll', 'QQNT.dll', 'QQ.exe', 'libnode.dll')) {
+            if ($imports -match [regex]::Escape($forbidden)) {
+              Write-Error "Unexpected host-mode-specific import found in PacketHelper.dll: $forbidden"
+              exit 1
+            }
+          }
+          if ($imports -notmatch 'CloverCore\.dll') {
+            Write-Error "Expected CloverCore.dll import not found in PacketHelper.dll"
+            exit 1
+          }
+
+      - name: Verify unified binary symbols (Linux)
+        if: matrix.target.os == 'linux'
+        run: |
+          so="build/dist/PacketHelper/PacketHelper.so"
+          nm -D --defined-only "$so" | grep -q "clovernt_plugin_load"
+          undef="$(nm -Du "$so")"
+          for sym in CloverPacketReady CloverPacketSend CloverPacketCall CloverPacketCredential CloverHostGetMode CloverQQVersion CloverSelfVersion CloverPluginsDirectory CloverGetLocked; do
+            if grep -qw "$sym" <<< "$undef"; then
+              echo "Unexpected direct CloverLoader symbol import in PacketHelper.so: $sym" >&2
+              exit 1
+            fi
+          done
 
       - name: Stage (Linux)
         if: matrix.target.os == 'linux'

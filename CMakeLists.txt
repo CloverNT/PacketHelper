@@ -8,7 +8,11 @@ if (NOT CLOVER_RUNTIME_MODE STREQUAL "desktop" AND NOT CLOVER_RUNTIME_MODE STREQ
 endif ()
 
 if (CLOVER_RUNTIME_MODE STREQUAL "headless" AND WIN32)
-    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+endif ()
+
+if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif ()
 
 set(CLOVER_MANIFEST_IN "${CMAKE_CURRENT_SOURCE_DIR}/clover.json.in")
@@ -16,13 +20,9 @@ file(READ "${CLOVER_MANIFEST_IN}" CLOVER_MANIFEST)
 string(JSON PLUGIN_NAME GET "${CLOVER_MANIFEST}" name)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CLOVER_MANIFEST_IN}")
 
-if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
-    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
-endif ()
-
 project(${PLUGIN_NAME} LANGUAGES C CXX)
 
-if (NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+if (NOT CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|AppleClang)$")
     message(FATAL_ERROR "PacketHelper must be compiled with Clang (clang-cl on Windows). Current compiler: ${CMAKE_CXX_COMPILER_ID}")
 endif ()
 
@@ -31,116 +31,26 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-if (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-    add_compile_options(
-            $<$<COMPILE_LANGUAGE:CXX>:/EHsc>
-            $<$<COMPILE_LANGUAGE:CXX>:/utf-8>
-            $<$<COMPILE_LANGUAGE:CXX>:/Zc:__cplusplus>)
-endif ()
-
-if (WIN32)
-    set(PH_SYSTEM_MACRO CloverNT_SYSTEM_WINDOWS)
-else ()
-    set(PH_SYSTEM_MACRO CloverNT_SYSTEM_LINUX)
-endif ()
-
-if (MSVC AND CMAKE_GENERATOR_PLATFORM)
-    set(_ph_arch_raw "${CMAKE_GENERATOR_PLATFORM}")
-elseif (CMAKE_SYSTEM_PROCESSOR)
-    set(_ph_arch_raw "${CMAKE_SYSTEM_PROCESSOR}")
-else ()
-    set(_ph_arch_raw "${CMAKE_HOST_SYSTEM_PROCESSOR}")
-endif ()
-string(TOLOWER "${_ph_arch_raw}" PH_ARCH_LOWER)
-if (PH_ARCH_LOWER MATCHES "arm64|aarch64")
-    set(PH_ARCH_MACRO CloverNT_ARCH_ARM64)
-    set(PH_ARCH_DIR arm64)
-else ()
-    set(PH_ARCH_MACRO CloverNT_ARCH_X64)
-    set(PH_ARCH_DIR x64)
-endif ()
-
-set(PH_DEPLOY_DIR "" CACHE PATH "Optional plugin deployment directory")
-set(CLOVERCORE_SOURCE_DIR "" CACHE PATH "Optional local CloverCore source root")
-set(CLOVERCORE_BUILD_DIR "" CACHE PATH "Optional prebuilt CloverCore build directory")
-set(CLOVERLOADER_SDK_DIR "" CACHE PATH "Optional local CloverLoader SDK prefix")
-set(CLOVERUIKIT_SOURCE_DIR "" CACHE PATH "Optional local CloverUIKit source root")
-
-if (NOT CLOVERUIKIT_SOURCE_DIR AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../CloverUIKit/CMakeLists.txt")
-    get_filename_component(CLOVERUIKIT_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../CloverUIKit" ABSOLUTE)
-endif ()
-
-if (CLOVERCORE_SOURCE_DIR AND CLOVERCORE_BUILD_DIR)
-    if (NOT EXISTS "${CLOVERCORE_SOURCE_DIR}/include/CloverNT/API/Logger.hpp")
-        message(FATAL_ERROR "CloverCore headers not found at ${CLOVERCORE_SOURCE_DIR}/include")
-    endif ()
-    if (NOT CLOVERLOADER_SDK_DIR OR NOT EXISTS "${CLOVERLOADER_SDK_DIR}/include/CloverNT/Runtime/Kernel.h")
-        message(FATAL_ERROR "CLOVERLOADER_SDK_DIR ('${CLOVERLOADER_SDK_DIR}') must contain include/CloverNT/Runtime/Kernel.h")
-    endif ()
-    set(clovercore_SOURCE_DIR "${CLOVERCORE_SOURCE_DIR}")
-
-    add_library(PH_CloverRuntime INTERFACE)
-    target_include_directories(PH_CloverRuntime SYSTEM INTERFACE "${CLOVERLOADER_SDK_DIR}/include")
-    if (WIN32)
-        find_library(PH_CLOVERCORE_LIB
-                NAMES CloverCore
-                PATHS "${CLOVERCORE_BUILD_DIR}" "${CLOVERCORE_BUILD_DIR}/Release" "${CLOVERCORE_BUILD_DIR}/Debug"
-                NO_DEFAULT_PATH)
-        if (NOT PH_CLOVERCORE_LIB)
-            message(FATAL_ERROR "CloverCore import library not found in ${CLOVERCORE_BUILD_DIR}")
-        endif ()
-        add_library(CloverCore SHARED IMPORTED)
-        set_target_properties(CloverCore PROPERTIES
-                IMPORTED_IMPLIB "${PH_CLOVERCORE_LIB}"
-                INTERFACE_INCLUDE_DIRECTORIES "${CLOVERCORE_SOURCE_DIR}/include")
-
-        find_library(PH_CLOVERLOADER_LIB
-                NAMES CloverLoader
-                PATHS "${CLOVERLOADER_SDK_DIR}/lib" "${CLOVERLOADER_SDK_DIR}/lib/windows-${PH_ARCH_DIR}"
-                NO_DEFAULT_PATH)
-        if (NOT PH_CLOVERLOADER_LIB)
-            message(FATAL_ERROR "CloverLoader import library not found in ${CLOVERLOADER_SDK_DIR}/lib")
-        endif ()
-        target_link_libraries(PH_CloverRuntime INTERFACE "${PH_CLOVERLOADER_LIB}")
-    endif ()
-    add_library(CloverNT::Runtime ALIAS PH_CloverRuntime)
-else ()
-    set(CLOVERNT_GENERATE_DTS OFF CACHE BOOL "" FORCE)
-    set(CLOVERNT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    FetchContent_Declare(
-            CloverCore
-            GIT_REPOSITORY https://github.com/CloverNT/CloverCore.git
-            GIT_TAG main
-            GIT_SHALLOW TRUE
-            EXCLUDE_FROM_ALL
-    )
-    FetchContent_MakeAvailable(CloverCore)
-endif ()
-
-set(LIBCXX_GITHUB_REPO "CloverNT/libcxx-build")
-set(LIBCXX_ABI_NAMESPACE "__Cr")
-include("${clovercore_SOURCE_DIR}/cmake/Libc++.cmake")
-use_libcxx_globally()
-
-if (WIN32 AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC"
-        AND DEFINED LIBCXX_ROOT AND NOT EXISTS "${LIBCXX_ROOT}/include/c++/v1/generator")
-    file(WRITE "${CMAKE_BINARY_DIR}/_libcxx_guard/generator" "\n")
-    include_directories(SYSTEM "${CMAKE_BINARY_DIR}/_libcxx_guard")
-endif ()
-
-if (CLOVERUIKIT_SOURCE_DIR AND EXISTS "${CLOVERUIKIT_SOURCE_DIR}/CMakeLists.txt")
-    add_subdirectory("${CLOVERUIKIT_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/CloverUIKit" EXCLUDE_FROM_ALL)
-else ()
-    FetchContent_Declare(
-            CloverUIKit
-            GIT_REPOSITORY https://github.com/CloverNT/CloverUIKit.git
-            GIT_TAG main
-            GIT_SHALLOW TRUE
-            EXCLUDE_FROM_ALL
-    )
-    FetchContent_MakeAvailable(CloverUIKit)
-endif ()
+set(CLOVERNT_GENERATE_DTS OFF CACHE BOOL "" FORCE)
+set(CLOVERNT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+        CloverCore
+        GIT_REPOSITORY https://github.com/CloverNT/CloverCore.git
+        GIT_TAG main
+        GIT_SHALLOW TRUE
+        EXCLUDE_FROM_ALL
+)
+FetchContent_Declare(
+        CloverUIKit
+        GIT_REPOSITORY https://github.com/CloverNT/CloverUIKit.git
+        GIT_TAG main
+        GIT_SHALLOW TRUE
+        EXCLUDE_FROM_ALL
+)
+FetchContent_MakeAvailable(CloverCore CloverUIKit)
+target_use_libcxx(CloverUIKit)
 
 set(PH_CORE_SOURCES
         src/main.cpp
@@ -187,27 +97,30 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
         C_VISIBILITY_PRESET hidden
         CXX_VISIBILITY_PRESET hidden
         VISIBILITY_INLINES_HIDDEN ON
+        BUILD_WITH_INSTALL_RPATH ON
 )
-target_include_directories(${PROJECT_NAME} PRIVATE src src/UI)
-target_link_libraries(${PROJECT_NAME} PRIVATE CloverUIKit::CloverUIKit)
-target_compile_definitions(${PROJECT_NAME} PRIVATE ${PH_SYSTEM_MACRO} ${PH_ARCH_MACRO})
-
-if (CLOVER_RUNTIME_MODE STREQUAL "headless")
-    target_compile_definitions(${PROJECT_NAME} PRIVATE CloverNT_HEADLESS_MODE=1)
-endif ()
+target_include_directories(${PROJECT_NAME} PRIVATE
+        src
+        src/UI
+        $<TARGET_PROPERTY:CloverNT::Core,INTERFACE_INCLUDE_DIRECTORIES>
+)
+target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
+        $<TARGET_PROPERTY:CloverNT::Runtime,INTERFACE_INCLUDE_DIRECTORIES>
+)
+target_link_libraries(${PROJECT_NAME} PRIVATE
+        CloverUIKit::CloverUIKit
+        CloverNT::CompileOptions
+)
 
 if (WIN32)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE
-            WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS
-            NTDDI_VERSION=0x0A000000 _WIN32_WINNT=0x0A00)
     target_compile_options(${PROJECT_NAME} PRIVATE -Wno-deprecated-declarations -Wno-microsoft-cast)
-    target_link_libraries(${PROJECT_NAME} PRIVATE CloverCore CloverNT::Runtime)
+    target_link_libraries(${PROJECT_NAME} PRIVATE CloverNT::Core)
 else ()
-    target_include_directories(${PROJECT_NAME} PRIVATE "${clovercore_SOURCE_DIR}/include")
-    target_link_libraries(${PROJECT_NAME} PRIVATE CloverNT::Runtime)
     target_compile_options(${PROJECT_NAME} PRIVATE -Wno-deprecated-declarations)
     target_link_options(${PROJECT_NAME} PRIVATE "LINKER:--exclude-libs,ALL")
 endif ()
+
+target_use_libcxx(${PROJECT_NAME})
 
 set(PLUGIN_DIST "${CMAKE_BINARY_DIR}/dist/${PROJECT_NAME}")
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
@@ -232,6 +145,7 @@ endif ()
 set(PLUGIN_ENTRY "${PROJECT_NAME}${CMAKE_SHARED_LIBRARY_SUFFIX}")
 configure_file("${CLOVER_MANIFEST_IN}" "${PLUGIN_DIST}/clover.json" @ONLY)
 
+set(PH_DEPLOY_DIR "" CACHE PATH "Optional plugin deployment directory")
 if (PH_DEPLOY_DIR)
     add_custom_target(${PROJECT_NAME}_deploy ALL
             COMMAND ${CMAKE_COMMAND} -E make_directory "${PH_DEPLOY_DIR}"
